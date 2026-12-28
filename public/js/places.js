@@ -24,7 +24,7 @@ export function buildPlaces(rows) {
   for (const [k, codes] of Object.entries(METROS)) {
     const [city, country] = k.split('|');
     cities.set(k, { city, country, codes: codes.split(' ').filter((c) => airports.has(c)), size: 3 });
-    for (const c of codes.split(' ')) if (airports.has(c)) airports.get(c).metro ??= city;
+    for (const c of codes.split(' ')) if (airports.has(c) && c !== 'BWI') airports.get(c).metro ??= city; // BWI is Baltimore's own
   }
   const index = [];
   for (const c of cities.values()) {

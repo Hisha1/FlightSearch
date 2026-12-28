@@ -5,6 +5,7 @@ import { quirksOf, rank, depart, arrive } from './quirks.js';
 import { STAYS, bestLayover, freeTime, fitsStay, layoverRange, windowText } from './layover.js';
 import { buildPlaces } from './places.js';
 import { tripUrl } from './links.js';
+import { flightText, copyText } from './copy.js';
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -29,7 +30,7 @@ const airportsOn = () => form.from.codes.filter((c) => !form.off.has(c));
 function readForm() {
   const round = radio('trip') === 'round', range = radio('when') === 'range';
   return {
-    from: airportsOn(), philly: !!form.from.philly, to: form.to, round, range,
+    from: airportsOn(), philly: !!form.from.philly, origin: form.from.city, to: form.to, round, range,
     start: val('start'), end: range ? val('end') : val('start'), ret: round && !range ? val('ret') : null,
     nights: round && range ? Number(val('nights')) : 0, adults: Number(val('adults')),
     layover: form.layover ? { stay: val('stay'), via: form.via } : null,
@@ -324,7 +325,7 @@ function render() {
   const title = s.layover ? `${plural(list.length, 'trip')} with time to explore ${s.layover.via ? esc(s.layover.via.city) : 'a city'}${where}` : `${plural(list.length, 'flight')} to ${esc(s.to.city)}${where}`;
   const facts = [
     s.layover && Number.isFinite(cheapest) ? `Cheapest ordinary flight: ${money(cheapest)}` : '',
-    r.checkedAt && !r.sample ? `Fares checked ${new Date(r.checkedAt).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}` : '',
+    r.checkedAt && !r.sample ? `Fares checked ${checkedText(r)}` : '',
     missing.length ? `Nothing found from ${missing.join(', ')}` : '',
     added.length ? `Search again to include ${added.join(', ')}` : '',
   ].filter(Boolean).join('. ');
@@ -350,21 +351,40 @@ function empty(r, all) {
   return `<div class="note"><h2>No flights found</h2><p>Nothing came back from ${s.from.join(', ')} for these dates.${s.range ? '' : ' Try a nearby day.'}</p>${s.range ? '' : `<p>${[before, after].filter((d) => d >= today()).map((d) => `<button type="button" class="plain" data-shift="${d}">${niceDate(d)}</button>`).join(' ')}</p>`}</div>`;
 }
 
-function fareBlock(it) {
+function fareParts(it) {
   const s = run.s, q = it.query, first = it.chosen[0];
   const more = it.step < q.legs.length - 1;
   const lines = [];
   if (s.adults > 1) lines.push(`total for ${s.adults} travelers`);
   if (s.round) lines.push(more ? 'round trip, from' : 'round trip');
   else if (q.kind === 'multi') lines.push(more ? 'both flights, from' : 'both flights');
-  const price = it.price === null ? '<strong class="none">Price not listed</strong>' : `<strong>${money(it.price)}</strong>`;
   let ride = '';
   if (s.philly) {
     const out = depart(first).from, home = s.round ? (more ? out : arrive(it).to) : null;
     const c = transitCost(home ? [out, home] : [out], s.adults);
-    if (c) ride = `<small class="ride">+ about ${costText(c)} ${TRANSIT[out].mode}${home ? ', both ways' : ` to ${out}`}</small>`;
+    if (c) ride = `+ about ${costText(c)} ${TRANSIT[out].mode}${home ? ', both ways' : ` to ${out}`}`;
   }
-  return `<div class="fare">${price}${ride}${lines.length ? `<small>${lines.join(', ')}</small>` : ''}</div>`;
+  return { note: lines.join(', '), ride };
+}
+
+function fareBlock(it) {
+  const { note, ride } = fareParts(it);
+  const price = it.price === null ? '<strong class="none">Price not listed</strong>' : `<strong>${money(it.price)}</strong>`;
+  return `<div class="fare">${price}${ride ? `<small class="ride">${ride}</small>` : ''}${note ? `<small>${note}</small>` : ''}</div>`;
+}
+
+const checkedText = (r) => new Date(r.checkedAt).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+
+async function copyFlight(it, button) {
+  const r = run, { note, ride } = fareParts(it), c = it.chosen.map((x) => x.city).find(Boolean);
+  const ok = await copyText(flightText({
+    from: r.s.origin, to: r.s.to.city, chosen: it.chosen, legCount: it.query.legs.length, price: it.price === null ? 'price not listed' : money(it.price), priceNote: note,
+    ride: ride && `${ride} (estimate)`, city: c && `About ${duration(Math.round(c.free / 15) * 15)} to explore ${places.city(c.code)}`,
+    cityName: places.city, url: tripUrl(it.query, r.sample ? [] : it.chosen), checked: r.sample || !r.checkedAt ? '' : checkedText(r), sample: r.sample,
+  }));
+  button.textContent = ok ? 'Copied' : 'Copy failed';
+  $('#announce').textContent = ok ? 'Flight copied' : 'Your browser blocked copying';
+  setTimeout(() => { button.textContent = 'Copy'; $('#announce').textContent = ''; }, 2000);
 }
 
 function tripBar(it) {
@@ -399,7 +419,8 @@ function card(it, first = false) {
       ${tripBar(it)}
       <ul class="tags">${tags.join('')}</ul>
       <div class="links"><a class="book" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${r.sample ? 'Search this route on Google Flights' : more ? 'See this flight on Google Flights' : 'Book on Google Flights'}</a>
-        <button type="button" class="plain" data-open="${it.id}" aria-expanded="${open}">${open ? 'Hide details' : more ? `Details and ${nextName(it)} flights` : 'Details'}</button></div>
+        <button type="button" class="plain" data-open="${it.id}" aria-expanded="${open}">${open ? 'Hide details' : more ? `Details and ${nextName(it)} flights` : 'Details'}</button>
+        <button type="button" class="plain" data-copy="${it.id}" aria-label="Copy this flight">Copy</button></div>
     </div>${open ? details(it) : ''}</li>`;
 }
 const nextName = (it) => (it.query.kind === 'round' || it.step === 1 ? 'return' : 'onward');
@@ -491,7 +512,8 @@ document.addEventListener('click', (e) => {
     run.open.has(id) ? run.open.delete(id) : run.open.add(id);
     render();
     $(`[data-open="${id}"]`)?.focus({ preventScroll: true });
-  } else if (d.next) loadNext(findItem(Number(d.next)));
+  } else if (d.copy) copyFlight(findItem(Number(d.copy)), b);
+  else if (d.next) loadNext(findItem(Number(d.next)));
   else if (d.more) { findItem(Number(d.more)).next.shown += 8; render(); }
   else if (d.shift) { $('#start').value = d.shift; if (val('ret') < d.shift) $('#ret').value = d.shift; refreshForm(); search({ sample: run?.sample }); }
   else if (d.do === 'sample') search({ sample: true });

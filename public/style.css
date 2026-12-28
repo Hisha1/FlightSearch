@@ -9,6 +9,7 @@
   --r: 10px;
 }
 * { box-sizing: border-box; }
+.offscreen { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: pre; }
 [hidden] { display: none !important; }
 body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 "Hanken Grotesk", system-ui, sans-serif; }
 .wrap { width: min(100% - 2rem, 980px); margin-inline: auto; }

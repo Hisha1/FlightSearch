@@ -9,6 +9,7 @@ Finds flights from every airport you can reach from Philadelphia without a car, 
 - **Dates:** one date or a range of up to 60 days, one-way or round trip.
 - **Quirks:** plain-language labels such as "No transit in time" or "Tight connection", with the reason in the details.
 - **Explore a layover:** finds trips with enough free time to see a city on the way.
+- **Copy:** puts one flight option on your clipboard as text (times, price, train estimate, link) to save wherever you like. The app has no saved searches.
 - **Links:** each result opens Google Flights with those exact flights chosen.
 
 ## Put it online (Cloudflare)

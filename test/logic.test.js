@@ -68,6 +68,7 @@ test('place search', () => {
   assert.deepEqual(places.find('sao paulo')[0].codes, ['GRU', 'CGH']);
   assert.ok(places.find('narita').some((p) => p.codes[0] === 'NRT'));
   assert.equal(places.city('NRT'), 'Tokyo');
+  assert.equal(places.city('BWI'), 'Baltimore');
 });
 test('multi-city requests carry their legs, not top-level dates', () => {
   const p = flightParams({ kind: 'multi', adults: 1, legs: [{ from: ['PHL', 'EWR'], to: ['LIS'], date: '2027-05-10' }, { from: ['LIS'], to: ['FCO'], date: '2027-05-11' }] });
