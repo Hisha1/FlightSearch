@@ -1,0 +1,204 @@
+{
+ "search_metadata": {
+  "google_flights_url": "https://www.google.com/travel/flights?hl=en&gl=us&curr=EUR&tfs=CBwQAhoeEgoyMDI2LTExLTEyagcIARIDQkVHcgcIARIDQ0RHGh4SCjIwMjYtMTEtMTlqBwgBEgNDREdyBwgBEgNCRUdAAUgBcAGYAQE&tfu=EgIIAQ"
+ },
+ "best_flights": [
+  {
+   "flights": [
+    {
+     "departure_airport": {
+      "name": "Belgrade Nikola Tesla Airport",
+      "id": "BEG",
+      "time": "2026-11-12 06:30"
+     },
+     "arrival_airport": {
+      "name": "Aéroport de Paris-Charles de Gaulle",
+      "id": "CDG",
+      "time": "2026-11-12 09:10"
+     },
+     "duration": 160,
+     "airplane": "Airbus A320",
+     "airline": "Air Serbia",
+     "airline_logo": "https://www.gstatic.com/flights/airline_logos/70px/JU.png",
+     "travel_class": "Economy",
+     "flight_number": "JU 240",
+     "legroom": "29 in",
+     "extensions": [
+      "Below average legroom (29 in)",
+      "Carbon emissions estimate: 130 kg"
+     ]
+    }
+   ],
+   "total_duration": 160,
+   "carbon_emissions": {
+    "this_flight": 131000,
+    "typical_for_this_route": 171000,
+    "difference_percent": -23
+   },
+   "price": 188,
+   "type": "Round trip",
+   "airline_logo": "https://www.gstatic.com/flights/airline_logos/70px/JU.png",
+   "extensions": [
+    "Fare non-refundable, taxes may be refundable",
+    "No ticket changes",
+    "Bag and fare conditions depend on the return flight"
+   ],
+   "departure_token": "tok"
+  }
+ ],
+ "other_flights": [
+  {
+   "flights": [
+    {
+     "departure_airport": {
+      "name": "Belgrade Nikola Tesla Airport",
+      "id": "BEG",
+      "time": "2026-11-12 06:15"
+     },
+     "arrival_airport": {
+      "name": "Frankfurt Airport",
+      "id": "FRA",
+      "time": "2026-11-12 08:15"
+     },
+     "duration": 120,
+     "airplane": "Airbus A320neo",
+     "airline": "Lufthansa",
+     "airline_logo": "https://www.gstatic.com/flights/airline_logos/70px/LH.png",
+     "travel_class": "Economy",
+     "flight_number": "LH 1415",
+     "legroom": "29 in",
+     "extensions": [
+      "Below average legroom (29 in)",
+      "In-seat USB outlet",
+      "Carbon emissions estimate: 93 kg"
+     ]
+    },
+    {
+     "departure_airport": {
+      "name": "Frankfurt Airport",
+      "id": "FRA",
+      "time": "2026-11-12 12:25"
+     },
+     "arrival_airport": {
+      "name": "Aéroport de Paris-Charles de Gaulle",
+      "id": "CDG",
+      "time": "2026-11-12 13:40"
+     },
+     "duration": 75,
+     "airplane": "Airbus A321",
+     "airline": "Lufthansa",
+     "airline_logo": "https://www.gstatic.com/flights/airline_logos/70px/LH.png",
+     "travel_class": "Economy",
+     "flight_number": "LH 1046",
+     "legroom": "30 in",
+     "extensions": [
+      "Average legroom (30 in)",
+      "Wi-Fi for a fee",
+      "Carbon emissions estimate: 67 kg"
+     ]
+    }
+   ],
+   "layovers": [
+    {
+     "duration": 250,
+     "name": "Frankfurt Airport",
+     "id": "FRA"
+    }
+   ],
+   "total_duration": 445,
+   "carbon_emissions": {
+    "this_flight": 161000,
+    "typical_for_this_route": 171000,
+    "difference_percent": -6
+   },
+   "price": 225,
+   "type": "Round trip",
+   "airline_logo": "https://www.gstatic.com/flights/airline_logos/70px/LH.png",
+   "extensions": [
+    "Checked baggage for a fee",
+    "Full refund for cancellations",
+    "Free change, possible fare difference",
+    "Bag and fare conditions depend on the return flight"
+   ],
+   "departure_token": "tok"
+  },
+  {
+   "flights": [
+    {
+     "departure_airport": {
+      "name": "Belgrade Nikola Tesla Airport",
+      "id": "BEG",
+      "time": "2026-11-12 13:40"
+     },
+     "arrival_airport": {
+      "name": "Frankfurt Airport",
+      "id": "FRA",
+      "time": "2026-11-12 15:40"
+     },
+     "duration": 120,
+     "airplane": "Airbus A321",
+     "airline": "Lufthansa",
+     "airline_logo": "https://www.gstatic.com/flights/airline_logos/70px/LH.png",
+     "travel_class": "Economy",
+     "flight_number": "LH 1411",
+     "legroom": "30 in",
+     "extensions": [
+      "Average legroom (30 in)",
+      "Wi-Fi for a fee",
+      "Carbon emissions estimate: 113 kg"
+     ]
+    },
+    {
+     "departure_airport": {
+      "name": "Frankfurt Airport",
+      "id": "FRA",
+      "time": "2026-11-12 17:10"
+     },
+     "arrival_airport": {
+      "name": "Aéroport de Paris-Charles de Gaulle",
+      "id": "CDG",
+      "time": "2026-11-12 18:25"
+     },
+     "duration": 75,
+     "airplane": "Airbus A320neo",
+     "airline": "Lufthansa City Airlines",
+     "airline_logo": "https://www.gstatic.com/flights/airline_logos/70px/VL.png",
+     "travel_class": "Economy",
+     "flight_number": "VL 1048",
+     "ticket_also_sold_by": [
+      "Lufthansa"
+     ],
+     "legroom": "29 in",
+     "extensions": [
+      "Below average legroom (29 in)",
+      "In-seat USB outlet",
+      "Carbon emissions estimate: 53 kg"
+     ]
+    }
+   ],
+   "layovers": [
+    {
+     "duration": 90,
+     "name": "Frankfurt Airport",
+     "id": "FRA"
+    }
+   ],
+   "total_duration": 285,
+   "carbon_emissions": {
+    "this_flight": 168000,
+    "typical_for_this_route": 171000,
+    "difference_percent": -2
+   },
+   "price": 237,
+   "type": "Round trip",
+   "airline_logo": "https://www.gstatic.com/flights/airline_logos/70px/multi.png",
+   "extensions": [
+    "Checked baggage not included in price",
+    "Fare non-refundable, taxes may be refundable",
+    "Ticket changes for a fee",
+    "Bag and fare conditions depend on the return flight"
+   ],
+   "departure_token": "tok"
+  }
+ ]
+}

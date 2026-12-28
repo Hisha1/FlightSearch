@@ -1,0 +1,7 @@
+{
+ "search": "https://www.google.com/travel/flights?hl=en&gl=us&curr=EUR&tfs=CBwQAhoeEgoyMDI2LTExLTEyagcIARIDQkVHcgcIARIDQ0RHGh4SCjIwMjYtMTEtMTlqBwgBEgNDREdyBwgBEgNCRUdAAUgBcAGYAQE&tfu=EgIIAQ",
+ "return": "https://www.google.com/travel/flights?hl=en&gl=us&curr=EUR&tfs=CBwQAho_EgoyMDI2LTExLTEyIh8KA0JFRxIKMjAyNi0xMS0xMhoDQ0RHKgJKVTIDMjQwagcIARIDQkVHcgcIARIDQ0RHGh4SCjIwMjYtMTEtMTlqBwgBEgNDREdyBwgBEgNCRUdAAUgBcAGYAQE&tfu=EgIIAQ",
+ "booking": "https://www.google.com/travel/flights?hl=en&gl=us&curr=EUR&tfs=CBwQAho_EgoyMDI2LTExLTEyIh8KA0JFRxIKMjAyNi0xMS0xMhoDQ0RHKgJKVTIDMjQwagcIARIDQkVHcgcIARIDQ0RHGj8SCjIwMjYtMTEtMTkiHwoDQ0RHEgoyMDI2LTExLTE5GgNCRUcqAkpVMgMyNDFqBwgBEgNDREdyBwgBEgNCRUdAAUgBcAGYAQE&tfu=EgIIAQ",
+ "oneway1": "https://www.google.com/travel/flights?hl=en&gl=es&curr=EUR&tfs=CBwQAho5EgoyMDI3LTAyLTEwagcIARIDWkFaagcIARIDQkNOagcIARIDTUFEcgcIARIDTVVDcgcIARIDRk1NQAFIAXABmAEC&tfu=EgIIAQ",
+ "oneway3": "https://www.google.com/travel/flights?hl=en&gl=es&curr=EUR&tfs=CBwQAho5EgoyMDI3LTAyLTEwagcIARIDWkFaagcIARIDQkNOagcIARIDTUFEcgcIARIDTVVDcgcIARIDRk1NQAFAAUABSAFwAZgBAg&tfu=EgIIAQ"
+}
