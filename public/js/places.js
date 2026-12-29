@@ -12,28 +12,32 @@ const regions = new Intl.DisplayNames(['en'], { type: 'region' });
 const countryName = (c) => { try { return regions.of(c); } catch { return c; } };
 
 export function buildPlaces(rows) {
-  const airports = new Map(rows.map(([code, city, name, country, size]) => [code, { code, city, name, country, size }]));
+  const airports = new Map(rows.map(([code, city, name, country, size, state]) => [code, { code, city, name, country, size, state }]));
   const cities = new Map();
   for (const a of airports.values()) {
-    const k = `${a.city}|${a.country}`;
-    if (!cities.has(k)) cities.set(k, { city: a.city, country: a.country, codes: [], size: 0 });
+    const k = `${a.city}|${a.country}|${a.state ?? ''}`; // Portland OR is not Portland ME
+    if (!cities.has(k)) cities.set(k, { city: a.city, country: a.country, state: a.state, codes: [], size: 0 });
     const c = cities.get(k);
     c.codes.push(a.code);
     c.size = Math.max(c.size, a.size);
   }
   for (const [k, codes] of Object.entries(METROS)) {
     const [city, country] = k.split('|');
-    cities.set(k, { city, country, codes: codes.split(' ').filter((c) => airports.has(c)), size: 3 });
+    const list = codes.split(' ').filter((c) => airports.has(c));
+    for (const [key, c] of cities) if (c.city === city && c.country === country && c.codes.every((x) => list.includes(x))) cities.delete(key);
+    cities.set(k, { city, country, codes: list, size: 3, state: city === 'Washington' ? 'DC' : airports.get(list[0]).state });
     for (const c of codes.split(' ')) if (airports.has(c) && c !== 'BWI') airports.get(c).metro ??= city; // BWI is Baltimore's own
   }
+  const where = (p) => (p.state ? `${p.state}, ${countryName(p.country)}` : countryName(p.country));
+  const alone = new Set([...cities.values()].filter((c) => c.codes.length === 1).map((c) => c.codes[0]));
   const index = [];
   for (const c of cities.values()) {
-    index.push({ label: `${c.city}, ${countryName(c.country)}`, city: c.city, codes: c.codes, size: c.size, hint: c.codes.length > 1 ? `All airports: ${c.codes.join(', ')}` : airports.get(c.codes[0]).name, key: fold(c.city), text: fold(`${c.city} ${countryName(c.country)}`) });
+    index.push({ label: `${c.city}, ${c.state ?? countryName(c.country)}`, city: c.city, codes: c.codes, size: c.size, hint: c.codes.length > 1 ? `All airports: ${c.codes.join(', ')}` : airports.get(c.codes[0]).name, key: fold(c.city), text: fold(`${c.city} ${where(c)}`) });
   }
   for (const a of airports.values()) {
     const city = a.metro ?? a.city;
-    if (cities.get(`${city}|${a.country}`)?.codes.length === 1) continue;
-    index.push({ label: `${city} (${a.code})`, city, codes: [a.code], size: a.size - 0.5, hint: a.name, key: fold(a.name), text: fold(`${a.name} ${city} ${countryName(a.country)}`) });
+    if (alone.has(a.code)) continue;
+    index.push({ label: `${city} (${a.code})`, city, codes: [a.code], size: a.size - 0.5, hint: a.name, key: fold(a.name), text: fold(`${a.name} ${city} ${where(a)}`) });
   }
 
   function find(q, limit = 7) {
@@ -43,7 +47,7 @@ export function buildPlaces(rows) {
       if (s.length === 3 && p.codes.length === 1 && p.codes[0].toLowerCase() === s) return 100;
       if (p.key === s) return 60 + p.size;
       if (p.key.startsWith(s)) return 40 + p.size * 3;
-      if (p.text.split(/[\s,/–-]+/).some((w) => w.startsWith(s)) || (s.includes(' ') && p.text.includes(s))) return 10 + p.size * 3;
+      if (p.text.split(/[\s,/–-]+/).some((w) => w.startsWith(s)) || (s.includes(' ') && p.text.replace(',', '').includes(s.replace(',', '')))) return 10 + p.size * 3;
       return 0;
     };
     return index.map((p) => [score(p), p]).filter(([n]) => n).sort((a, b) => b[0] - a[0] || a[1].label.length - b[1].label.length).slice(0, limit).map(([, p]) => p);

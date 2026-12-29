@@ -11,9 +11,9 @@ const isCodes = (a) => Array.isArray(a) && a.length > 0 && a.length <= 7 && a.ev
 const isInt = (n, lo, hi) => Number.isInteger(n) && n >= lo && n <= hi;
 
 export function checkFlights(q) {
-  if (!['oneway', 'round', 'multi'].includes(q.kind)) bad('Unknown trip type.');
+  if (!['oneway', 'round'].includes(q.kind)) bad('Unknown trip type.');
   const count = Array.isArray(q.legs) ? q.legs.length : 0;
-  if (!(q.kind === 'oneway' ? count === 1 : q.kind === 'round' ? count === 2 : count >= 2 && count <= 3)) bad('Wrong number of flights for that trip type.');
+  if (count !== (q.kind === 'round' ? 2 : 1)) bad('Wrong number of flights for that trip type.');
   for (const l of q.legs) if (!isCodes(l.from) || !isCodes(l.to) || !isDate(l.date)) bad('Check the airports and dates.');
   for (let i = 1; i < count; i++) if (q.legs[i].date < q.legs[i - 1].date) bad('The return date is before the departure date.');
   if (!isInt(q.adults, 1, 9)) bad('Choose 1 to 9 travelers.');

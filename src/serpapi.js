@@ -29,18 +29,13 @@ async function call(env, path, params) {
 }
 
 export function flightParams(q) {
-  const p = {
+  return {
     engine: 'google_flights', hl: 'en', gl: 'us', currency: 'USD', adults: q.adults,
-    type: { round: 1, oneway: 2, multi: 3 }[q.kind],
+    type: q.kind === 'round' ? 1 : 2,
     sort_by: 2, show_hidden: true, deep_search: true,
+    departure_id: q.legs[0].from.join(','), arrival_id: q.legs[0].to.join(','), outbound_date: q.legs[0].date, return_date: q.legs[1]?.date,
     layover_duration: q.layover?.join(','), departure_token: q.token, no_cache: q.fresh ? true : undefined,
   };
-  if (q.kind === 'multi') {
-    p.multi_city_json = JSON.stringify(q.legs.map((l) => ({ departure_id: l.from.join(','), arrival_id: l.to.join(','), date: l.date })));
-  } else {
-    Object.assign(p, { departure_id: q.legs[0].from.join(','), arrival_id: q.legs[0].to.join(','), outbound_date: q.legs[0].date, return_date: q.legs[1]?.date });
-  }
-  return p;
 }
 
 export async function flights(env, q) {

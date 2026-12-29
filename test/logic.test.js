@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { normalize, flightParams, calendar } from '../src/serpapi.js';
 import { quirksOf, rank } from '../public/js/quirks.js';
-import { freeTime, bestLayover, layoverRange } from '../public/js/layover.js';
+import { freeTime, bestLayover, exploreBand, LAYOVER_RANGE } from '../public/js/layover.js';
+import { originGroups } from '../public/js/origins.js';
 import { buildPlaces } from '../public/js/places.js';
 import { transitCost } from '../public/js/transit.js';
 import worker, { checkFlights } from '../src/worker.js';
@@ -53,14 +54,21 @@ test('10-hour international layover leaves 5 hours in the city', () => {
   assert.equal(freeTime('2027-05-13 08:00', '2027-05-13 18:00', true).free, 300);
   assert.equal(freeTime('2027-05-13 08:00', '2027-05-13 18:00', true).dark, 0);
   const it = trip([seg('PHL', '2027-05-12 20:40', 'LIS', '2027-05-13 08:00'), seg('LIS', '2027-05-13 18:00', 'FCO', '2027-05-13 22:00')]);
-  assert.equal(bestLayover(it, places.country, 'half').code, 'LIS');
-  assert.equal(bestLayover(it, places.country, 'full'), null);
-  assert.equal(bestLayover(it, places.country, 'half', ['DUB']), null);
-  assert.ok(layoverRange('half')[0] <= 540);
+  assert.equal(bestLayover(it, places.country).code, 'LIS');
+  assert.ok(LAYOVER_RANGE[0] <= 540);
 });
 test('transit cost counts travelers and both rides', () => {
   assert.deepEqual(transitCost(['EWR', 'EWR'], 2), { low: 100, high: 300 });
   assert.equal(transitCost(['LAX'], 1), null);
+});
+test('same-named cities in different states stay apart', () => {
+  const portland = places.find('portland').filter((p) => p.city === 'Portland');
+  assert.deepEqual(portland.map((p) => [p.label, p.codes.join()]).sort(), [['Portland, ME', 'PWM'], ['Portland, OR', 'PDX']]);
+  assert.deepEqual(places.find('portland or')[0].codes, ['PDX']);
+  assert.equal(places.find('new york')[0].label, 'New York, NY');
+  assert.equal(places.find('new york').filter((p) => p.label === 'New York, NY').length, 1);
+  assert.equal(places.find('washington')[0].label, 'Washington, DC');
+  assert.equal(places.find('paris')[0].label, 'Paris, France');
 });
 test('place search', () => {
   assert.deepEqual(places.find('rome')[0].codes, ['FCO', 'CIA']);
@@ -70,11 +78,28 @@ test('place search', () => {
   assert.equal(places.city('NRT'), 'Tokyo');
   assert.equal(places.city('BWI'), 'Baltimore');
 });
-test('multi-city requests carry their legs, not top-level dates', () => {
-  const p = flightParams({ kind: 'multi', adults: 1, legs: [{ from: ['PHL', 'EWR'], to: ['LIS'], date: '2027-05-10' }, { from: ['LIS'], to: ['FCO'], date: '2027-05-11' }] });
-  assert.equal(p.type, 3);
-  assert.equal(p.outbound_date, undefined);
-  assert.deepEqual(JSON.parse(p.multi_city_json)[0], { departure_id: 'PHL,EWR', arrival_id: 'LIS', date: '2027-05-10' });
+test('round-trip request parameters', () => {
+  const p = flightParams({ kind: 'round', adults: 1, legs: [{ from: ['PHL', 'EWR'], to: ['LIS'], date: '2027-05-10' }, { from: ['LIS'], to: ['PHL', 'EWR'], date: '2027-05-20' }] });
+  assert.deepEqual([p.type, p.departure_id, p.arrival_id, p.outbound_date, p.return_date], [1, 'PHL,EWR', 'LIS', '2027-05-10', '2027-05-20']);
+});
+test('several departures: shared searches one-way, separate for round trips, never twice', () => {
+  const philly = { codes: ['PHL', 'EWR', 'TTN', 'BWI', 'JFK', 'LGA'] }, sea = { codes: ['SEA'] }, ny = { codes: ['JFK', 'LGA', 'EWR'] }, pdx = { codes: ['PDX'] };
+  assert.deepEqual(originGroups([philly, sea], new Set(), false), [[...philly.codes, 'SEA']]);
+  assert.equal(originGroups([philly, sea, pdx], new Set(), false).length, 2);
+  assert.equal(originGroups([philly, sea, pdx], new Set(['LGA']), false).length, 1);
+  assert.deepEqual(originGroups([sea, pdx], new Set(), true), [['SEA'], ['PDX']]);
+  assert.deepEqual(originGroups([philly, ny], new Set(), true), [philly.codes]);
+  assert.deepEqual(originGroups([sea], new Set(['SEA']), true), []);
+});
+test('layover order: full day, half day, rest, cheapest within each', () => {
+  const f = (n, price, daytime) => ({ n, price, minutes: 1, quirks: [], city: daytime ? { daytime } : null });
+  const list = [f('e', 100), f('d', 300, 250), f('c', 200, 400), f('b', 900, 500), f('a', 800, 600), f('f', 150)];
+  assert.equal(rank(list, exploreBand).map((x) => x.n).join(''), 'abcdef');
+  assert.equal(rank(list)[0].n, 'e');
+});
+test('a wait that is mostly at night does not count as exploring', () => {
+  const it = trip([seg('PHL', '2027-05-12 12:00', 'LIS', '2027-05-12 22:00'), seg('LIS', '2027-05-13 09:30', 'FCO', '2027-05-13 13:00')]);
+  assert.equal(bestLayover(it, places.country), null);
 });
 test('calendar falls back to one request per airport', async (t) => {
   const asked = [];

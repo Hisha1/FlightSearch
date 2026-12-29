@@ -2,7 +2,8 @@ import { api, pool, isSaved, passcode } from './api.js';
 import { addDays, clockOf, dateOf, dateRange, dayDiff, duration, niceDate, today } from './time.js';
 import { TRANSIT, PHILLY, CHECKED, transitCost, costText } from './transit.js';
 import { quirksOf, rank, depart, arrive } from './quirks.js';
-import { STAYS, bestLayover, freeTime, fitsStay, layoverRange, windowText } from './layover.js';
+import { LAYOVER_RANGE, bestLayover, exploreBand, windowText } from './layover.js';
+import { MAX_ORIGINS, codesOf, originGroups } from './origins.js';
 import { buildPlaces } from './places.js';
 import { tripUrl } from './links.js';
 import { flightText, copyText } from './copy.js';
@@ -10,6 +11,7 @@ import { flightText, copyText } from './copy.js';
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const money = (n) => `$${Math.round(n).toLocaleString('en-US')}`;
+const roughly = (m) => duration(Math.round(m / 15) * 15);
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : /(s|ch)$/.test(w) ? 'es' : 's'}`;
 const SHORT = { month: 'short', day: 'numeric' };
 const LONGEST = 60, EVERY_DAY = 7, PAGE = 15;
@@ -17,7 +19,9 @@ const LONGEST = 60, EVERY_DAY = 7, PAGE = 15;
 const PHILADELPHIA = { label: 'Philadelphia', city: 'Philadelphia', codes: PHILLY, philly: true };
 let places;
 let searchesLeft = null;
-const form = { from: PHILADELPHIA, to: null, via: null, off: new Set(), layover: false };
+const FROM = ['from', 'from2', 'from3'];
+// One slot per departure box on screen; null is a box with nothing picked yet.
+const form = { origins: [PHILADELPHIA], to: null, off: new Set() };
 let run = null; // the search on screen
 let runId = 0;
 
@@ -25,20 +29,24 @@ let runId = 0;
 
 const val = (id) => $(`#${id}`).value;
 const radio = (n) => document.querySelector(`input[name=${n}]:checked`).value;
-const airportsOn = () => form.from.codes.filter((c) => !form.off.has(c));
+const picked = () => form.origins.filter(Boolean);
+const allCodes = () => codesOf(picked());
+const airportsOn = () => allCodes().filter((c) => !form.off.has(c));
+const layoversFirst = () => $('#layover').checked;
 
 function readForm() {
   const round = radio('trip') === 'round', range = radio('when') === 'range';
   return {
-    from: airportsOn(), philly: !!form.from.philly, origin: form.from.city, to: form.to, round, range,
+    from: airportsOn(), groups: originGroups(picked(), form.off, round), origins: picked(), philly: picked().some((o) => o.philly), to: form.to, round, range,
     start: val('start'), end: range ? val('end') : val('start'), ret: round && !range ? val('ret') : null,
     nights: round && range ? Number(val('nights')) : 0, adults: Number(val('adults')),
-    layover: form.layover ? { stay: val('stay'), via: form.via } : null,
   };
 }
 
 function problem(s) {
-  if (!form.from.codes.length) return ['from', 'Choose where you leave from.'];
+  const blank = form.origins.findIndex((o, i) => !o && val(FROM[i]).trim());
+  if (blank >= 0) return [FROM[blank], 'Choose where you leave from in the list.'];
+  if (!s.origins.length) return ['from', 'Choose where you leave from.'];
   if (!s.to) return ['to', 'Choose a destination from the list.'];
   if (!s.from.length) return [null, 'Keep at least one departure airport.'];
   if (s.from.some((c) => s.to.codes.includes(c))) return ['to', 'The destination is one of your departure airports.'];
@@ -48,7 +56,6 @@ function problem(s) {
   if (s.ret !== null && (!s.ret || s.ret < s.start)) return ['ret', 'The return must be on or after the departure.'];
   if (s.round && s.range && !(s.nights >= 1 && s.nights <= 60)) return ['nights', 'Choose 1 to 60 nights.'];
   if (!(Number.isInteger(s.adults) && s.adults >= 1 && s.adults <= 9)) return ['adults', 'Choose 1 to 9 travelers.'];
-  if (form.layover && val('via').trim() && !form.via) return ['via', 'Choose a layover city from the list, or clear the box for anywhere.'];
   return null;
 }
 
@@ -57,7 +64,7 @@ const usesCalendar = (s) => s.range && (s.round || dayDiff(s.start, s.end) + 1 >
 function searchCount(s) {
   const days = s.range ? dayDiff(s.start, s.end) + 1 : 1;
   const base = usesCalendar(s) ? 1 + Math.min(3, days) : days;
-  return base + (s.layover ? Math.min(3, days) + (s.layover.via ? 1 : 0) : 0);
+  return (base + (layoversFirst() ? Math.min(3, days) : 0)) * s.groups.length;
 }
 
 function refreshForm() {
@@ -66,11 +73,11 @@ function refreshForm() {
   for (const el of document.querySelectorAll('[data-show]')) el.hidden = !show[el.dataset.show];
   $('#start-label').textContent = range ? 'Earliest departure' : 'Depart';
   $('#end').min = $('#ret').min = val('start') || today();
-  $('#layover').setAttribute('aria-pressed', form.layover);
-  $('#layover-panel').hidden = !form.layover;
-  $('#go').textContent = form.layover ? 'Search layovers' : 'Search flights';
-  $('#chips').innerHTML = (form.from?.codes ?? []).map((c) => {
-    const t = form.from.philly && TRANSIT[c];
+  FROM.slice(1).forEach((id, i) => { $(`#origin${i + 2}`).hidden = form.origins.length < i + 2; });
+  $('#add-origin').hidden = form.origins.length >= MAX_ORIGINS;
+  const philly = picked().some((o) => o.philly);
+  $('#chips').innerHTML = allCodes().map((c) => {
+    const t = philly && TRANSIT[c];
     return `<button type="button" class="chip" data-airport="${c}" aria-pressed="${!form.off.has(c)}"${t ? ` title="${esc(t.route)}"` : ''}><b>${c}</b>${t ? `<small>${duration(t.minutes)}</small>` : ''}</button>`;
   }).join('');
   const s = readForm();
@@ -95,7 +102,7 @@ function combo(id, onPick) {
   const pick = (p) => { input.value = p.label; input.removeAttribute('aria-invalid'); close(); onPick(p); };
   const open = () => {
     found = places?.find(input.value) ?? [];
-    if (id === 'from' && 'philadelphia'.startsWith(input.value.trim().toLowerCase())) found = [{ ...PHILADELPHIA, hint: `Car-free airports: ${PHILLY.join(', ')}` }, ...found.filter((p) => p.city !== 'Philadelphia')];
+    if (FROM.includes(id) && 'philadelphia'.startsWith(input.value.trim().toLowerCase())) found = [{ ...PHILADELPHIA, hint: `Car-free airports: ${PHILLY.join(', ')}` }, ...found.filter((p) => p.city !== 'Philadelphia')];
     if (!found.length) return close();
     list.innerHTML = found.map((p, i) => `<li role="option" id="${id}-${i}" data-i="${i}">${esc(p.label)}<small>${esc(p.hint)}</small></li>`).join('');
     list.hidden = false;
@@ -119,12 +126,12 @@ function combo(id, onPick) {
 /* The address bar holds the search, so it can be bookmarked or sent. Opening one never spends a search by itself. */
 function saveToUrl(s) {
   const p = new URLSearchParams({ to: s.to.codes.join(','), start: s.start, n: s.adults });
-  if (!s.philly) p.set('from', form.from.codes.join(','));
+  p.set('from', s.origins.map((o) => (o.philly ? 'PHILLY' : o.codes.join(','))).join(' '));
   if (form.off.size) p.set('skip', [...form.off].join(','));
   if (s.range) p.set('end', s.end);
   if (s.ret) p.set('ret', s.ret);
   if (s.nights) p.set('nights', s.nights);
-  if (s.layover) { p.set('stay', s.layover.stay); if (s.layover.via) p.set('via', s.layover.via.codes.join(',')); }
+  if (layoversFirst()) p.set('layovers', '1');
   history.replaceState(null, '', `#${p}`);
 }
 function loadFromUrl() {
@@ -135,33 +142,24 @@ function loadFromUrl() {
   $('#end').value = date('end') ?? addDays(val('start'), 6);
   $('#ret').value = date('ret') ?? addDays(val('start'), 7);
   if (at('to')) { form.to = at('to'); $('#to').value = form.to.label; }
-  if (at('from')) { form.from = at('from'); $('#from').value = form.from.label; }
-  if (at('via')) { form.via = at('via'); $('#via').value = form.via.label; }
-  form.off = new Set((p.get('skip') ?? '').split(',').filter((c) => form.from.codes.includes(c)));
+  const from = (p.get('from') ?? '').split(' ').map((c) => (c === 'PHILLY' ? PHILADELPHIA : c && places.byCodes(c.split(',')))).filter(Boolean);
+  if (from.length) form.origins = from.slice(0, MAX_ORIGINS);
+  form.origins.forEach((o, i) => { $(`#${FROM[i]}`).value = o.label; });
+  form.off = new Set((p.get('skip') ?? '').split(',').filter((c) => allCodes().includes(c)));
   if (p.get('n')) $('#adults').value = p.get('n');
   if (p.get('nights')) $('#nights').value = p.get('nights');
   if (p.get('ret') || p.get('nights')) $('input[value=round]').checked = true;
   if (p.get('end')) $('input[value=range]').checked = true;
-  if (STAYS[p.get('stay')]) { form.layover = true; $('#stay').value = p.get('stay'); }
+  $('#layover').checked = p.get('layovers') === '1';
 }
 
 /* ---------- searching ---------- */
 
-const flightQuery = (s, date, extra = {}) => {
-  const legs = [{ from: s.from, to: s.to.codes, date }];
-  if (s.round) legs.push({ from: s.to.codes, to: s.from, date: s.nights ? addDays(date, s.nights) : s.ret });
-  return { kind: s.round ? 'round' : 'oneway', legs, adults: s.adults, ...extra };
+const flightQuery = (s, from, date) => {
+  const legs = [{ from, to: s.to.codes, date }];
+  if (s.round) legs.push({ from: s.to.codes, to: from, date: s.nights ? addDays(date, s.nights) : s.ret });
+  return { kind: s.round ? 'round' : 'oneway', legs, adults: s.adults };
 };
-
-/** Philadelphia to the layover city, then onward the next day it makes sense, as one ticket. */
-function stopoverQuery(s, date) {
-  const near = new Set(['US', 'CA', 'MX', 'BS', 'BM', 'JM', 'DO', 'PR', 'CU', 'KY', 'AW', 'PA', 'CR', 'GT']);
-  const wait = (near.has(places.country(s.layover.via.codes[0])) ? 0 : 1) + (s.layover.stay === 'night' ? 1 : 0);
-  const via = s.layover.via.codes, onward = addDays(date, wait);
-  const legs = [{ from: s.from, to: via, date }, { from: via, to: s.to.codes, date: onward }];
-  if (s.round) legs.push({ from: s.to.codes, to: s.from, date: s.nights ? addDays(date, s.nights) : s.ret });
-  return legs.at(-1).date < onward ? null : { kind: 'multi', legs, adults: s.adults };
-}
 
 let nextId = 0;
 /** Give each raw flight its labels and its place in the trip. */
@@ -170,17 +168,9 @@ function dress(r, raw, query, parent = null) {
   const chosen = parent ? [...parent.chosen] : [];
   const it = { ...raw, id: ++nextId, query, step, parent, date: query.legs[0].date };
   it.chosen = [...chosen, it];
-  const back = query.kind === 'round' ? step === 1 : query.kind === 'multi' && step === 2;
-  it.quirks = quirksOf(it, { country: places.country, fromPhilly: s.philly && step === 0, home: back ? [depart(chosen[0]).from] : null });
-  if (s.layover) {
-    if (query.kind === 'multi' && step === 1) {
-      const land = arrive(parent), go = depart(it);
-      const border = new Set([depart(parent).from, land.to, arrive(it).to].map(places.country)).size > 1;
-      it.city = { ...freeTime(land.arr, go.dep, border), code: land.to, arr: land.arr, dep: go.dep, border };
-      it.fits = fitsStay(it.city, s.layover.stay, land.arr, go.dep);
-    } else if (step === 0 && query.kind !== 'multi') it.city = bestLayover(it, places.country, s.layover.stay, s.layover.via?.codes);
-    if (it.city) it.quirks = it.quirks.filter((q) => !(['long', 'overnight'].includes(q.id) && q.why.includes(it.city.code)));
-  }
+  it.quirks = quirksOf(it, { country: places.country, fromPhilly: s.philly && step === 0, home: step === 1 ? [depart(chosen[0]).from] : null });
+  it.city = bestLayover(it, places.country);
+  if (it.city) it.quirks = it.quirks.filter((q) => !(q.id === 'long' && q.why.includes(it.city.code)));
   return it;
 }
 
@@ -192,7 +182,7 @@ async function search({ sample = false, fresh = false } = {}) {
   saveToUrl(s);
 
   const id = ++runId;
-  const r = run = { s, sample, items: [], layovers: [], calendar: null, loaded: new Set(), failed: [], day: null, filter: { nonstop: false, airline: '', hours: '' }, open: new Set(), shown: PAGE, busy: true, checkedAt: null };
+  const r = run = { s, sample, items: [], calendar: null, loaded: new Set(), failed: [], day: null, filter: { nonstop: false, onestop: false, airline: '', hours: '' }, open: new Set(), shown: PAGE, busy: true, checkedAt: null };
   const live = () => id === runId;
   const opts = { sample, fresh };
   const say = (t) => { if (live()) $('#status').innerHTML = `<p class="loading">${esc(t)}</p>`; };
@@ -204,7 +194,10 @@ async function search({ sample = false, fresh = false } = {}) {
     if (usesCalendar(s)) {
       say('Finding the cheapest days');
       try {
-        r.calendar = (await api('calendar', { from: s.from, to: s.to.codes, start: s.start, end: s.end, adults: s.adults, nights: s.nights }, opts)).prices;
+        const got = await pool(s.groups.map((from) => () => api('calendar', { from, to: s.to.codes, start: s.start, end: s.end, adults: s.adults, nights: s.nights }, opts)));
+        if (got.every((g) => !g.ok)) throw got[0].error;
+        r.calendar = {};
+        for (const g of got) for (const [d, fare] of Object.entries(g.value?.prices ?? {})) r.calendar[d] = Math.min(r.calendar[d] ?? Infinity, fare);
       } catch (e) { if (['passcode', 'no_key', 'quota', 'bad_key', 'network'].includes(e.code)) throw e; }
       if (!live()) return;
       const priced = Object.entries(r.calendar ?? {}).sort((a, b) => a[1] - b[1]);
@@ -217,27 +210,13 @@ async function search({ sample = false, fresh = false } = {}) {
       }
     }
     say(dates.length > 1 ? `Checking ${plural(dates.length, 'date')} from ${plural(s.from.length, 'airport')}` : `Checking ${plural(s.from.length, 'airport')}`);
-    await loadDates(r, dates, opts);
+    await loadFlights(r, dates, opts);
     if (!live()) return;
 
-    if (s.layover) {
+    if (layoversFirst()) {
       say('Looking for layovers worth leaving the airport for');
-      const best = [...r.loaded].sort((a, b) => dayLow(r, a) - dayLow(r, b)).slice(0, 3);
-      const queries = best.map((d) => flightQuery(s, d, { layover: layoverRange(s.layover.stay) }));
-      const stop = s.layover.via && best.length && stopoverQuery(s, best[0]);
-      if (stop) queries.push(stop);
-      const got = await pool(queries.map((q) => async () => ({ q, data: await api('flights', q, opts) })));
+      await loadLayovers(r, opts);
       if (!live()) return;
-      for (const g of got) {
-        if (!g.ok) { r.failed.push(g.error); continue; }
-        for (const f of g.value.data.flights) {
-          const it = dress(r, f, g.value.q);
-          if (it.city || it.query.kind === 'multi') r.layovers.push(it);
-        }
-      }
-      for (const it of r.items) if (it.city) r.layovers.push(it);
-      const seen = new Set();
-      r.layovers = r.layovers.filter((it) => { const k = `${it.query.kind}|${it.segments.map((x) => x.number + x.dep).join()}|${it.price}`; return !seen.has(k) && seen.add(k); });
     }
     if (!r.items.length && r.failed.length) throw r.failed[0];
     r.busy = false;
@@ -252,15 +231,31 @@ async function search({ sample = false, fresh = false } = {}) {
 
 const dayLow = (r, d) => Math.min(Infinity, ...r.items.filter((i) => i.date === d && i.price !== null).map((i) => i.price));
 
-async function loadDates(r, dates, opts) {
-  const got = await pool(dates.map((d) => async () => ({ d, q: flightQuery(r.s, d), data: await api('flights', flightQuery(r.s, d), opts) })));
+const keyOf = (it) => `${it.price}|${it.segments.map((x) => x.number + x.dep).join()}`;
+
+/** Search every departure group on each date and add what is new to the results. */
+async function loadFlights(r, dates, opts, layover) {
+  const jobs = dates.flatMap((d) => r.s.groups.map((from) => ({ d, q: flightQuery(r.s, from, d) })));
+  const got = await pool(jobs.map(({ d, q }) => async () => ({ d, q, data: await api('flights', layover ? { ...q, layover } : q, opts) })));
+  const have = new Set(r.items.map(keyOf));
   for (const g of got) {
     if (!g.ok) { r.failed.push(g.error); continue; }
     const { d, q, data } = g.value;
     r.loaded.add(d);
     r.checkedAt = r.checkedAt && r.checkedAt < data.checkedAt ? r.checkedAt : data.checkedAt;
-    r.items.push(...data.flights.map((f) => dress(r, f, q)));
+    for (const f of data.flights) {
+      if (have.has(keyOf(f))) continue;
+      have.add(keyOf(f));
+      r.items.push(dress(r, f, q));
+    }
   }
+}
+const layoverDates = (r) => [...r.loaded].sort((a, b) => dayLow(r, a) - dayLow(r, b)).slice(0, 3);
+
+/** The feed favors short connections, so ask again for long ones on the cheapest days. */
+async function loadLayovers(r, opts) {
+  r.layoversLoaded = true;
+  await loadFlights(r, layoverDates(r), opts, LAYOVER_RANGE);
 }
 
 async function refreshAccount() {
@@ -295,18 +290,18 @@ function dayStrip(r) {
 
 const HOURS = { am: [0, 720], pm: [720, 1080], eve: [1080, 1440] };
 function visible(r) {
-  const on = airportsOn(), f = r.filter;
-  return rank((r.s.layover ? r.layovers : r.items).filter((it) => {
+  const f = r.filter, anyStops = !f.nonstop && !f.onestop;
+  return rank(r.items.filter((it) => {
     const a = depart(it), [h, m] = a.dep.slice(11).split(':').map(Number), t = h * 60 + m;
-    return on.includes(a.from) && (!r.day || it.date === r.day) && (!f.nonstop || it.segments.length === 1)
+    return !form.off.has(a.from) && (!r.day || it.date === r.day) && (anyStops || (f.nonstop && it.segments.length === 1) || (f.onestop && it.segments.length === 2))
       && (!f.airline || it.segments.some((x) => x.airline === f.airline)) && (!f.hours || (t >= HOURS[f.hours][0] && t < HOURS[f.hours][1]));
-  }));
+  }), layoversFirst() ? exploreBand : undefined);
 }
 
 function render() {
   const r = run;
   if (!r || r.busy) return;
-  const s = r.s, list = visible(r), pool_ = s.layover ? r.layovers : r.items;
+  const s = r.s, list = visible(r), pool_ = r.items;
   const cheapest = Math.min(Infinity, ...r.items.filter((i) => i.price !== null).map((i) => i.price));
   r.cheapest = cheapest;
   const notes = [];
@@ -315,6 +310,10 @@ function render() {
   if (r.sampled) notes.push('<div class="note"><p>Daily prices were not available, so we checked three dates across your range. Pick any other day to check it.</p></div>');
   const [day, fare] = Object.entries(r.calendar ?? {}).filter(([d]) => !r.loaded.has(d)).sort((a, b) => a[1] - b[1])[0] ?? [];
   if (fare < cheapest) notes.push(`<div class="note"><p>${niceDate(day)} may be cheaper, from about ${money(fare)}.</p><button type="button" class="plain" data-day="${day}">Check that day</button></div>`);
+  if (layoversFirst() && !r.layoversLoaded && r.items.length) {
+    const n = layoverDates(r).length * s.groups.length;
+    notes.push(`<div class="note"><p>These are sorted by layover. We can also look for more flights with long layovers.</p><button type="button" class="plain" data-do="layovers"${r.finding ? ' disabled' : ''}>${r.finding ? 'Looking' : 'Find more layovers'}</button> <span class="hint">${r.sample ? '' : `Uses up to ${plural(n, 'search')}`}</span></div>`);
+  }
   $('#status').innerHTML = notes.join('');
 
   const airlines = [...new Set(pool_.flatMap((i) => i.segments.map((x) => x.airline)))].sort();
@@ -322,9 +321,9 @@ function render() {
   const missing = r.items.length ? s.from.filter((c) => airportsOn().includes(c) && !r.items.some((i) => depart(i).from === c)) : [];
   const added = airportsOn().filter((c) => !s.from.includes(c));
   const where = r.day ? ` on ${niceDate(r.day)}` : '';
-  const title = s.layover ? `${plural(list.length, 'trip')} with time to explore ${s.layover.via ? esc(s.layover.via.city) : 'a city'}${where}` : `${plural(list.length, 'flight')} to ${esc(s.to.city)}${where}`;
+  const title = `${plural(list.length, 'flight')} to ${esc(s.to.city)}${where}`;
   const facts = [
-    s.layover && Number.isFinite(cheapest) ? `Cheapest ordinary flight: ${money(cheapest)}` : '',
+    layoversFirst() ? `${plural(list.filter((i) => i.city).length, 'flight')} with time to explore a city, shown first. Cheapest overall: ${Number.isFinite(cheapest) ? money(cheapest) : 'not listed'}` : '',
     r.checkedAt && !r.sample ? `Fares checked ${checkedText(r)}` : '',
     missing.length ? `Nothing found from ${missing.join(', ')}` : '',
     added.length ? `Search again to include ${added.join(', ')}` : '',
@@ -333,7 +332,8 @@ function render() {
   $('#results').innerHTML = `${dayStrip(r)}
     <div class="bar"><div><h2>${title}</h2><span class="hint">${facts}</span></div>
       ${pool_.length ? `<div class="filters">
-        <label><input type="checkbox" data-filter="nonstop"${f.nonstop ? ' checked' : ''}${s.layover ? ' disabled hidden' : ''}>${s.layover ? '' : 'Nonstop'}</label>
+        <label><input type="checkbox" data-filter="nonstop"${f.nonstop ? ' checked' : ''}>Nonstop</label>
+        <label><input type="checkbox" data-filter="onestop"${f.onestop ? ' checked' : ''}>One stop</label>
         <select data-filter="airline" aria-label="Airline"><option value="">Any airline</option>${airlines.map((a) => `<option${a === f.airline ? ' selected' : ''}>${esc(a)}</option>`).join('')}</select>
         <select data-filter="hours" aria-label="Departure time"><option value="">Any time</option>${[['am', 'Before noon'], ['pm', 'Noon to 6 PM'], ['eve', 'After 6 PM']].map(([k, t]) => `<option value="${k}"${k === f.hours ? ' selected' : ''}>${t}</option>`).join('')}</select>
         ${r.sample ? '' : '<button type="button" class="plain" data-do="refresh">Refresh fares</button>'}
@@ -346,7 +346,6 @@ function render() {
 function empty(r, all) {
   const s = r.s;
   if (all.length) return '<div class="note"><p>No flights match these filters, airports and date. Loosen one to see more.</p></div>';
-  if (s.layover) return `<div class="note"><h2>No layovers long enough</h2><p>Try a shorter stay, ${s.layover.via ? 'a different city, ' : ''}or another date. Long layovers are easier to find on international trips.</p><button type="button" class="plain" data-do="ordinary">Show ordinary flights</button></div>`;
   const before = addDays(s.start, -1), after = addDays(s.end, 1);
   return `<div class="note"><h2>No flights found</h2><p>Nothing came back from ${s.from.join(', ')} for these dates.${s.range ? '' : ' Try a nearby day.'}</p>${s.range ? '' : `<p>${[before, after].filter((d) => d >= today()).map((d) => `<button type="button" class="plain" data-shift="${d}">${niceDate(d)}</button>`).join(' ')}</p>`}</div>`;
 }
@@ -357,7 +356,6 @@ function fareParts(it) {
   const lines = [];
   if (s.adults > 1) lines.push(`total for ${s.adults} travelers`);
   if (s.round) lines.push(more ? 'round trip, from' : 'round trip');
-  else if (q.kind === 'multi') lines.push(more ? 'both flights, from' : 'both flights');
   let ride = '';
   if (s.philly) {
     const out = depart(first).from, home = s.round ? (more ? out : arrive(it).to) : null;
@@ -378,8 +376,8 @@ const checkedText = (r) => new Date(r.checkedAt).toLocaleString('en-US', { month
 async function copyFlight(it, button) {
   const r = run, { note, ride } = fareParts(it), c = it.chosen.map((x) => x.city).find(Boolean);
   const ok = await copyText(flightText({
-    from: r.s.origin, to: r.s.to.city, chosen: it.chosen, legCount: it.query.legs.length, price: it.price === null ? 'price not listed' : money(it.price), priceNote: note,
-    ride: ride && `${ride} (estimate)`, city: c && `About ${duration(Math.round(c.free / 15) * 15)} to explore ${places.city(c.code)}`,
+    from: r.s.origins.find((o) => o.codes.includes(depart(it.chosen[0]).from))?.city ?? places.city(depart(it.chosen[0]).from), to: r.s.to.city, chosen: it.chosen, legCount: it.query.legs.length, price: it.price === null ? 'price not listed' : money(it.price), priceNote: note,
+    ride: ride && `${ride} (estimate)`, city: c && `About ${roughly(c.daytime)} of daytime to explore ${places.city(c.code)}`,
     cityName: places.city, url: tripUrl(it.query, r.sample ? [] : it.chosen), checked: r.sample || !r.checkedAt ? '' : checkedText(r), sample: r.sample,
   }));
   button.textContent = ok ? 'Copied' : 'Copy failed';
@@ -407,8 +405,8 @@ function card(it, first = false) {
   const tags = [];
   if (it.city) {
     const extra = it.price !== null && Number.isFinite(r.cheapest) ? it.price - r.cheapest : null;
-    tags.push(`<li class="tag city">${duration(Math.round(it.city.free / 15) * 15)} to explore ${esc(places.city(it.city.code))}${extra === null ? '' : extra > 0 ? `, +${money(extra)} over cheapest` : ', no extra cost'}</li>`);
-  } else if (it.query.kind === 'multi' && it.step === 0) tags.push(`<li class="tag city">Stop in ${esc(places.city(b.to))}, fly on ${niceDate(it.query.legs[1].date, SHORT)}</li>`);
+    tags.push(`<li class="tag city">${roughly(it.city.daytime)} of daytime in ${esc(places.city(it.city.code))}${extra === null ? '' : extra > 0 ? `, +${money(extra)} over cheapest` : ', no extra cost'}</li>`);
+  }
   tags.push(...it.quirks.slice(0, 3).map((q) => `<li class="tag${q.serious ? ' serious' : ''}">${esc(q.label)}</li>`));
   if (it.quirks.length > 3) tags.push(`<li class="tag">+${it.quirks.length - 3} more</li>`);
   const open = r.open.has(it.id), more = it.step < it.query.legs.length - 1;
@@ -419,11 +417,10 @@ function card(it, first = false) {
       ${tripBar(it)}
       <ul class="tags">${tags.join('')}</ul>
       <div class="links"><a class="book" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${r.sample ? 'Search this route on Google Flights' : more ? 'See this flight on Google Flights' : 'Book on Google Flights'}</a>
-        <button type="button" class="plain" data-open="${it.id}" aria-expanded="${open}">${open ? 'Hide details' : more ? `Details and ${nextName(it)} flights` : 'Details'}</button>
+        <button type="button" class="plain" data-open="${it.id}" aria-expanded="${open}">${open ? 'Hide details' : more ? 'Details and return flights' : 'Details'}</button>
         <button type="button" class="plain" data-copy="${it.id}" aria-label="Copy this flight">Copy</button></div>
     </div>${open ? details(it) : ''}</li>`;
 }
-const nextName = (it) => (it.query.kind === 'round' || it.step === 1 ? 'return' : 'onward');
 
 function details(it) {
   const legs = it.segments.map((x, i) => {
@@ -440,7 +437,7 @@ function details(it) {
 
 function nextStep(it) {
   if (it.step >= it.query.legs.length - 1) return '';
-  const name = nextName(it), n = it.next;
+  const name = 'return', n = it.next;
   if (!it.token && !n) return `<div class="next">Choose your ${name} flight on Google Flights.</div>`;
   if (!n) {
     const saved = !run.sample && isSaved('flights', { ...it.query, token: it.token });
@@ -448,17 +445,15 @@ function nextStep(it) {
   }
   if (n.loading) return `<div class="next"><p class="loading">Finding ${name} flights</p></div>`;
   if (n.error) return `<div class="next"><p>${esc(n.error)}</p><button type="button" class="plain" data-next="${it.id}">Try again</button></div>`;
-  let list = n.items;
-  const stop = it.query.kind === 'multi' && it.step === 0;
-  if (stop) list = list.filter((x) => x.fits);
+  const list = n.items;
   const date = niceDate(it.query.legs[it.step + 1].date);
-  if (!list.length) return `<div class="next"><p>${stop && n.items.length ? `None of the ${n.items.length} onward flights on ${date} leave you enough time in the city.` : `No ${name} flights found on ${date}.`}</p></div>`;
+  if (!list.length) return `<div class="next"><p>No ${name} flights found on ${date}.</p></div>`;
   return `<div class="next"><h3>${plural(list.length, `${name} flight`)} on ${date}</h3><p class="hint">Prices are for the whole trip.</p><ol class="flights">${rank(list).slice(0, n.shown).map((x) => card(x)).join('')}</ol>${list.length > n.shown ? `<button type="button" class="plain more" data-more="${it.id}">Show more</button>` : ''}</div>`;
 }
 
 /* ---------- actions ---------- */
 
-function findItem(id, list = [...run.items, ...run.layovers]) {
+function findItem(id, list = run.items) {
   for (const it of list) {
     if (it.id === id) return it;
     const deep = it.next?.items && findItem(id, it.next.items);
@@ -480,6 +475,26 @@ async function loadNext(it) {
   if (!r.sample) refreshAccount();
 }
 
+async function findLayovers() {
+  const r = run;
+  r.finding = true;
+  render();
+  await loadLayovers(r, { sample: r.sample });
+  r.finding = false;
+  if (run === r) render();
+  if (!r.sample) refreshAccount();
+}
+
+/** Put these departures in the boxes, top to bottom. */
+function setOrigins(list) {
+  const typed = list.map((o) => o?.label ?? '');
+  form.origins = list;
+  FROM.forEach((id, i) => { $(`#${id}`).value = typed[i] ?? ''; $(`#${id}`).removeAttribute('aria-invalid'); });
+  form.off = new Set([...form.off].filter((c) => allCodes().includes(c)));
+  refreshForm();
+  $('#add-origin').focus();
+}
+
 async function pickDay(d) {
   const r = run;
   if (r.loading) return;
@@ -489,7 +504,7 @@ async function pickDay(d) {
     r.loading = d;
     render();
     const before = r.failed.length;
-    await loadDates(r, [d], { sample: r.sample });
+    await loadFlights(r, [d], { sample: r.sample });
     if (r.failed.length > before) r.day = null;
     r.loading = null;
     if (!r.sample) refreshAccount();
@@ -520,8 +535,9 @@ document.addEventListener('click', (e) => {
   else if (d.do === 'retry') search();
   else if (d.do === 'refresh') search({ fresh: true });
   else if (d.do === 'more') { run.shown += PAGE; render(); }
-  else if (d.do === 'ordinary') { form.layover = false; run.s = { ...run.s, layover: null }; refreshForm(); render(); }
-  else if (b.id === 'layover') { form.layover = !form.layover; refreshForm(); if (form.layover) $('#via').focus(); }
+  else if (d.do === 'layovers') findLayovers();
+  else if (d.remove) setOrigins(form.origins.filter((_, i) => i !== Number(d.remove)));
+  else if (b.id === 'add-origin') { form.origins.push(null); refreshForm(); $(`#${FROM[form.origins.length - 1]}`).focus(); }
 });
 
 document.addEventListener('change', (e) => {
@@ -537,6 +553,7 @@ document.addEventListener('change', (e) => {
       if (val('ret') < val('start')) $('#ret').value = addDays(val('start'), 7);
     }
     refreshForm();
+    if (e.target.id === 'layover') render();
   }
 });
 
@@ -548,7 +565,6 @@ document.addEventListener('submit', (e) => {
 
 async function init() {
   $('#reviewed').textContent = niceDate(CHECKED, { month: 'long', day: 'numeric', year: 'numeric' });
-  $('#stay').innerHTML = Object.entries(STAYS).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join('');
   $('#start').min = today();
   try {
     places = buildPlaces(await (await fetch('/airports.json')).json());
@@ -557,9 +573,12 @@ async function init() {
     return;
   }
   loadFromUrl();
-  combo('from', (p) => { form.from = p ?? { codes: [], none: true }; form.off = new Set(); refreshForm(); });
+  FROM.forEach((id, i) => combo(id, (p) => {
+    form.origins[i] = p;
+    form.off = new Set([...form.off].filter((c) => allCodes().includes(c)));
+    refreshForm();
+  }));
   combo('to', (p) => { form.to = p; refreshForm(); });
-  combo('via', (p) => { form.via = p; refreshForm(); });
   refreshForm();
   refreshAccount();
 }

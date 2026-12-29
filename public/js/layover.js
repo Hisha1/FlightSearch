@@ -1,11 +1,7 @@
-import { mins, clockOf, dateOf, DAY } from './time.js';
+import { mins, clockOf, DAY } from './time.js';
 
-// How long you want in the city, in minutes of free time.
-export const STAYS = {
-  half: { label: 'Half a day (4+ hours)', free: 240 },
-  full: { label: 'A full day (8+ hours)', free: 480 },
-  night: { label: 'Overnight', free: 600 },
-};
+// Daytime hours in the city that make a layover worth leaving the airport for.
+export const HALF_DAY = 240, FULL_DAY = 480;
 
 /** Time lost to leaving the airport, travelling both ways and getting back early. */
 export function overhead(border) {
@@ -13,39 +9,36 @@ export function overhead(border) {
   return { exit, travel, back, total: exit + travel + back };
 }
 
-/** Free time in the city between landing and the next departure. */
+/** Free time in the city between landing and the next departure. `dark` is the part from 10 PM to 7 AM. */
 export function freeTime(arr, dep, border) {
   const wait = mins(dep) - mins(arr);
   const o = overhead(border);
   const free = Math.max(0, wait - o.total);
-  // How much of the usable window falls between 10 PM and 7 AM?
   const s = mins(arr) + o.exit + o.travel / 2, e = mins(dep) - o.back - o.travel / 2;
   let dark = 0;
   for (let d = (Math.floor(s / DAY) - 1) * DAY; d < e; d += DAY) {
     dark += Math.max(0, Math.min(e, d + DAY + 420) - Math.max(s, d + 1320));
   }
-  return { wait, free, dark: Math.min(dark, free), ...o };
+  dark = Math.min(dark, free);
+  return { wait, free, dark, daytime: free - dark, ...o };
 }
 
-export function fitsStay(f, stay, arr, dep) {
-  if (stay === 'night') return dateOf(arr) !== dateOf(dep) && f.free >= STAYS.night.free * 0.8;
-  return f.free >= STAYS[stay].free;
-}
+/** Layover range, in minutes, to ask the flight feed for. Computed daytime decides the rest. */
+export const LAYOVER_RANGE = [HALF_DAY + overhead(false).total, 1440];
 
-/** Layover range, in minutes, to ask the flight feed for. Computed free time decides the rest. */
-export const layoverRange = (stay) => [STAYS[stay].free + overhead(false).total - (stay === 'night' ? 120 : 0), stay === 'night' ? 2160 : 1440];
-
-/** The best explorable layover inside one ticket, or null. */
-export function bestLayover(it, country, stay, cityCodes) {
+/** The layover with the most daytime in a city, or null when none is worth it. */
+export function bestLayover(it, country) {
   let best = null;
   for (let i = 1; i < it.segments.length; i++) {
     const p = it.segments[i - 1], n = it.segments[i];
-    if (cityCodes?.length && !cityCodes.includes(p.to)) continue;
     const border = new Set([p.from, p.to, n.from, n.to].map(country)).size > 1;
     const f = freeTime(p.arr, n.dep, border);
-    if (!fitsStay(f, stay, p.arr, n.dep)) continue;
-    if (!best || f.free > best.free) best = { ...f, code: p.to, arr: p.arr, dep: n.dep, border };
+    if (f.daytime < HALF_DAY) continue;
+    if (!best || f.daytime > best.daytime) best = { ...f, code: p.to, arr: p.arr, dep: n.dep, border };
   }
   return best;
 }
+
+/** 2 = a full day to explore, 1 = half a day, 0 = no real chance. */
+export const exploreBand = (it) => (!it.city ? 0 : it.city.daytime >= FULL_DAY ? 2 : 1);
 export const windowText = (l) => `${clockOf(l.arr)} to ${clockOf(l.dep)}`;

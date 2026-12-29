@@ -34,10 +34,23 @@
     </div>
 
     <div class="fields">
-      <div class="field place">
-        <label for="from">From</label>
-        <input id="from" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="from-list" aria-autocomplete="list" value="Philadelphia">
-        <ul id="from-list" class="options" role="listbox" aria-label="Departure cities" hidden></ul>
+      <div class="field place" id="origins">
+        <div class="origin">
+          <label for="from">From</label>
+          <input id="from" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="from-list" aria-autocomplete="list" value="Philadelphia">
+          <ul id="from-list" class="options" role="listbox" aria-label="Departure cities" hidden></ul>
+        </div>
+        <div class="origin extra" id="origin2" hidden>
+          <input id="from2" aria-label="Departure 2" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="from2-list" aria-autocomplete="list" placeholder="City or airport">
+          <button type="button" class="remove" data-remove="1" aria-label="Remove departure 2">&times;</button>
+          <ul id="from2-list" class="options" role="listbox" aria-label="Departure cities" hidden></ul>
+        </div>
+        <div class="origin extra" id="origin3" hidden>
+          <input id="from3" aria-label="Departure 3" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="from3-list" aria-autocomplete="list" placeholder="City or airport">
+          <button type="button" class="remove" data-remove="2" aria-label="Remove departure 3">&times;</button>
+          <ul id="from3-list" class="options" role="listbox" aria-label="Departure cities" hidden></ul>
+        </div>
+        <button type="button" class="add" id="add-origin">+ Add another departure</button>
       </div>
       <div class="field place">
         <label for="to">To</label>
@@ -56,20 +69,11 @@
       <div id="chips" class="chips"></div>
     </fieldset>
 
-    <div id="layover-panel" class="layover-panel" hidden>
-      <div class="field place">
-        <label for="via">Explore which city?</label>
-        <input id="via" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="via-list" aria-autocomplete="list" placeholder="Anywhere interesting">
-        <ul id="via-list" class="options" role="listbox" aria-label="Layover cities" hidden></ul>
-      </div>
-      <div class="field"><label for="stay">Free time in the city</label>
-        <select id="stay"></select></div>
-      <p class="hint">Free time leaves out getting through the airport, travel into town and being back early.</p>
-    </div>
+    <label class="check"><input type="checkbox" id="layover"><span>Put the best layovers for exploring a city first
+      <span class="hint">Flights with a full day in a city, then half a day, then the rest. Cheapest first within each.</span></span></label>
 
     <div class="actions">
       <button type="submit" class="primary" id="go">Search flights</button>
-      <button type="button" class="layover-toggle" id="layover" aria-pressed="false" aria-controls="layover-panel">Explore a layover</button>
       <span id="cost" class="hint" aria-live="polite"></span>
     </div>
     <p id="form-error" class="form-error" role="alert"></p>

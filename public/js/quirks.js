@@ -70,9 +70,12 @@ export function quirksOf(it, ctx = {}) {
     .sort((x, y) => y.serious - x.serious);
 }
 
-/** Cheapest first. Ties: fewer serious quirks, then shorter trip. Unpriced flights go last. */
-export function rank(list) {
+/**
+ * Cheapest first. Ties: fewer serious quirks, then shorter trip. Unpriced flights go last.
+ * With `band`, higher bands come first and each band is ranked that way.
+ */
+export function rank(list, band = () => 0) {
   const serious = (x) => x.quirks.filter((q) => q.serious).length;
   return [...list].sort((a, b) =>
-    (a.price ?? Infinity) - (b.price ?? Infinity) || serious(a) - serious(b) || a.minutes - b.minutes || 0);
+    band(b) - band(a) || (a.price ?? Infinity) - (b.price ?? Infinity) || serious(a) - serious(b) || a.minutes - b.minutes || 0);
 }

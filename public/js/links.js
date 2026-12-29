@@ -9,7 +9,7 @@ const bytes = (f, v) => { const b = typeof v === 'string' ? [...enc.encode(v)] :
 
 /**
  * legs: [{ date, from: [codes], to: [codes], segments?: [{from, to, date, number: 'B6 123'}] }]
- * kind: 'round' | 'oneway' | 'multi'
+ * kind: 'round' | 'oneway'
  */
 export function googleFlightsUrl({ legs, kind, adults = 1, currency = 'USD', gl = 'us' }) {
   const place = (f, code) => bytes(f, [...num(1, 1), ...bytes(2, code)]);
@@ -25,7 +25,7 @@ export function googleFlightsUrl({ legs, kind, adults = 1, currency = 'USD', gl 
     out.push(...bytes(3, l));
   }
   for (let i = 0; i < adults; i++) out.push(...num(8, 1));
-  out.push(...num(9, 1), ...num(14, 1), ...num(19, { round: 1, oneway: 2, multi: 3 }[kind]));
+  out.push(...num(9, 1), ...num(14, 1), ...num(19, kind === 'round' ? 1 : 2));
   const tfs = btoa(String.fromCharCode(...out)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   return `https://www.google.com/travel/flights?hl=en&gl=${gl}&curr=${currency}&tfs=${tfs}&tfu=EgIIAQ`;
 }
